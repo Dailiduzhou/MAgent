@@ -1,0 +1,50 @@
+version: "2"
+
+run:
+  timeout: 3m
+
+linters:
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - misspell
+    - revive
+    - depguard
+  settings:
+    depguard:
+      rules:
+        schema-isolated:
+          files:
+            - "**/pkg/schema/**/*.go"
+          deny:
+            - pkg: "github.com/muxi-Infra/MAgent/pkg/"
+              desc: "pkg/schema 不允许依赖任何兄弟包"
+        ai-no-upward:
+          files:
+            - "**/pkg/ai/**/*.go"
+          deny:
+            - pkg: "github.com/muxi-Infra/MAgent/pkg/agent"
+              desc: "pkg/ai 不允许反向依赖 pkg/agent"
+            - pkg: "github.com/muxi-Infra/MAgent/pkg/session"
+              desc: "pkg/ai 不允许反向依赖 pkg/session"
+            - pkg: "github.com/muxi-Infra/MAgent/pkg/runtime"
+              desc: "pkg/ai 不允许反向依赖 pkg/runtime"
+        agent-boundaries:
+          files:
+            - "**/pkg/agent/**/*.go"
+          deny:
+            - pkg: "github.com/muxi-Infra/MAgent/pkg/session"
+              desc: "pkg/agent 不允许反向依赖 pkg/session"
+            - pkg: "github.com/muxi-Infra/MAgent/pkg/runtime"
+              desc: "pkg/agent 不允许反向依赖 pkg/runtime"
+            - pkg: "github.com/muxi-Infra/MAgent/pkg/ai/providers"
+              desc: "pkg/agent 不允许直接依赖具体 provider 实现"
+        session-no-runtime:
+          files:
+            - "**/pkg/session/**/*.go"
+          deny:
+            - pkg: "github.com/muxi-Infra/MAgent/pkg/runtime"
+              desc: "pkg/session 不允许反向依赖 pkg/runtime"
