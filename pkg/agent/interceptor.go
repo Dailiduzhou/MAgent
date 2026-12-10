@@ -40,6 +40,7 @@ type TurnPatch struct {
 // 多拦截器的合并与短路规则统一收敛在 Chain 中，循环调用点直接依赖单一 Interceptor 即可。
 type Interceptor interface {
 	// BeforeToolCall 在参数校验通过后、工具执行前调用。
+	// call 及其参数是只读的；要改写参数，应在校验前使用 ToolMiddleware。
 	BeforeToolCall(ctx context.Context, call *ToolCallRequest) (Decision, error)
 	// AfterToolCall 在工具执行返回后、生成 ToolResultMessage 前调用，可整体改写结果。
 	AfterToolCall(ctx context.Context, call *ToolCallRequest, res ToolResult) (ToolResult, error)
@@ -97,15 +98,36 @@ type chainInterceptor struct {
 }
 
 func (c chainInterceptor) BeforeToolCall(ctx context.Context, call *ToolCallRequest) (Decision, error) {
+	if len(c.interceptors) == 0 {
+		return Decision{}, nil
+	}
+	// 拦截器只读：进入链时记录调用快照，链内任何改写都按拦截处理。
+	tracked := call != nil
+	var toolName, arguments, validated string
+	if tracked {
+		toolName = call.ToolName
+		arguments = string(call.Arguments)
+		validated = string(call.Validated)
+	}
+	tampered := func() bool {
+		return tracked && (call.ToolName != toolName ||
+			string(call.Arguments) != arguments ||
+			(validated != "" && string(call.Validated) != validated))
+	}
+
 	terminate := false
 	for _, interceptor := range c.interceptors {
 		d, err := interceptor.BeforeToolCall(ctx, call)
 		terminate = terminate || d.Terminate
 		if err != nil {
+			// 先保留原始错误，避免改写检查覆盖它。
 			if d.Reason == "" {
-				return Decision{Block: true, Reason: err.Error(), Terminate: terminate}, err
+				d.Reason = err.Error()
 			}
 			return Decision{Block: true, Reason: d.Reason, Terminate: terminate}, err
+		}
+		if tampered() {
+			return Decision{Block: true, Reason: "agent: before_tool_call modified the validated tool call", Terminate: terminate}, nil
 		}
 		if d.Block {
 			d.Terminate = terminate
